@@ -63,7 +63,6 @@ jobs:
           $cfg = Get-Content src-tauri/tauri.conf.json -Raw | ConvertFrom-Json
           $cfg.productName = "Morpho-Lite"
           $cfg | ConvertTo-Json -Depth 10 | Set-Content src-tauri/tauri.conf.json
-          Remove-Item src-tauri/tauri.windows.conf.json -Force -ErrorAction SilentlyContinue
 
       - name: Install frontend deps
         run: npm ci
@@ -85,4 +84,4 @@ jobs:
             - **Windows Full (`Morpho_*_x64-setup.exe`)**: Air-gapped offline bundle with all 6 conversion engines pre-packaged.
             - **macOS Apple Silicon (`Morpho_aarch64.app.tar.gz`, ~5 MB)**: Lightweight app; automatically discovers Homebrew/system engines and supports one-click installation in the Engines panel.
           releaseDraft: true
-          args: --target ${{ matrix.target }} --bundles ${{ matrix.bundles }}
+          args: --target ${{ matrix.target }} --bundles ${{ matrix.bundles }} ${{ matrix.bundle_engines && '--config src-tauri/tauri.windows.full.conf.json' || '' }}
