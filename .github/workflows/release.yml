@@ -56,13 +56,14 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Configure Lite product name
+      - name: Configure Lite build (no bundled engines)
         if: matrix.name == 'windows-lite'
         shell: pwsh
         run: |
           $cfg = Get-Content src-tauri/tauri.conf.json -Raw | ConvertFrom-Json
           $cfg.productName = "Morpho-Lite"
           $cfg | ConvertTo-Json -Depth 10 | Set-Content src-tauri/tauri.conf.json
+          Remove-Item src-tauri/tauri.windows.conf.json -Force -ErrorAction SilentlyContinue
 
       - name: Install frontend deps
         run: npm ci

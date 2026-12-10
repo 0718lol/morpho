@@ -32,11 +32,11 @@ jobs:
       - name: Install frontend deps
         run: npm ci
 
-      - name: Build frontend
-        run: npm run build
-
       - name: Run engine & CLI unit tests
         run: cargo test -p morpho-engine -p morpho-cli
 
       - name: Compile check (app)
         run: cargo check -p morpho-app
+
+      - name: Build frontend
+        run: npm run build
