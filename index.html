@@ -15,13 +15,22 @@
           <span class="brand-tag" data-i18n="tagline">万物皆可转</span>
         </div>
         <div class="topbar-actions">
-          <div id="engine-status" class="engine-status" title="">
+          <button id="engine-status" class="engine-status" type="button" title="">
             <span class="dot"></span><span class="engine-label" data-i18n="engines">引擎</span>
-          </div>
+          </button>
           <button id="lang-toggle" class="ghost-btn" title="Language">EN</button>
           <button id="theme-toggle" class="ghost-btn" title="Theme">🌓</button>
         </div>
       </header>
+
+      <div id="engines-panel" class="engines-panel hidden" role="dialog" aria-label="Engines">
+        <div class="engines-panel-head">
+          <span data-i18n="enginesManager">转换引擎管理</span>
+          <button id="engines-close" class="ghost-btn small" type="button">✕</button>
+        </div>
+        <div class="engines-panel-sub" data-i18n="enginesSub">缺失的引擎可按需一键下载到本地，已安装则完全离线运行</div>
+        <div id="engines-list" class="engines-list"></div>
+      </div>
 
       <main class="content">
         <section id="dropzone" class="dropzone" tabindex="0">

@@ -14,12 +14,21 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - os: windows-latest
+          - name: windows-lite
+            os: windows-latest
             target: x86_64-pc-windows-msvc
             bundles: "nsis"
-          - os: macos-latest
+            bundle_engines: false
+          - name: windows-full
+            os: windows-latest
+            target: x86_64-pc-windows-msvc
+            bundles: "nsis"
+            bundle_engines: true
+          - name: macos-aarch64
+            os: macos-latest
             target: aarch64-apple-darwin
             bundles: "app"
+            bundle_engines: false
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7
@@ -30,28 +39,36 @@ jobs:
       - name: Rust cache
         uses: swatinem/rust-cache@v2
 
-      - uses: actions/setup-node@v7
+      - name: Setup Node
+        uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: npm
 
-      - uses: actions/setup-python@v7
+      - name: Setup Python
+        uses: actions/setup-python@v6
         with:
           python-version: "3.12"
 
-      - name: Fetch conversion engines
-        if: runner.os == 'Windows'
+      - name: Fetch conversion engines (Full Windows bundle only)
+        if: matrix.bundle_engines == true
         run: python scripts/fetch_engines.py
         env:
-          # fetch_engines.py hits api.github.com for qpdf; unauthenticated
-          # calls share a 60/hr-per-IP quota that CI runners exhaust
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Configure Lite product name
+        if: matrix.name == 'windows-lite'
+        shell: pwsh
+        run: |
+          $cfg = Get-Content src-tauri/tauri.conf.json -Raw | ConvertFrom-Json
+          $cfg.productName = "Morpho-Lite"
+          $cfg | ConvertTo-Json -Depth 10 | Set-Content src-tauri/tauri.conf.json
 
       - name: Install frontend deps
         run: npm ci
 
-      - name: Run engine unit tests
-        run: cargo test -p morpho-engine
+      - name: Run engine & CLI unit tests
+        run: cargo test -p morpho-engine -p morpho-cli
 
       - name: Build app
         uses: tauri-apps/tauri-action@v0
@@ -60,6 +77,11 @@ jobs:
         with:
           tagName: ${{ github.ref_name }}
           releaseName: "Morpho ${{ github.ref_name }}"
-          releaseBody: "🦋 Morpho — local-first universal converter. Windows installer bundles all conversion engines; macOS build is lightweight and uses system-installed engines (e.g. via Homebrew)."
+          releaseBody: |
+            🦋 **Morpho** — local-first universal file converter.
+
+            - **Windows Lite (`Morpho-Lite_*_x64-setup.exe`, ~10 MB)**: Recommended for most users. Install engines on demand inside the app or via `morpho engines --install <name>`.
+            - **Windows Full (`Morpho_*_x64-setup.exe`)**: Air-gapped offline bundle with all 6 conversion engines pre-packaged.
+            - **macOS Apple Silicon (`Morpho_aarch64.app.tar.gz`, ~5 MB)**: Lightweight app; automatically discovers Homebrew/system engines and supports one-click installation in the Engines panel.
           releaseDraft: true
           args: --target ${{ matrix.target }} --bundles ${{ matrix.bundles }}

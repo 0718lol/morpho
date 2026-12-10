@@ -6,6 +6,7 @@ pub mod engines;
 pub mod error;
 pub mod format;
 pub mod image;
+pub mod installer;
 pub mod ocr;
 pub mod office;
 pub mod pdfs;

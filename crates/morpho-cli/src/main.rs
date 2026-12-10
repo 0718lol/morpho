@@ -44,8 +44,12 @@ enum Command {
         /// source format extension, e.g. docx
         source: Option<String>,
     },
-    /// Show bundled engine availability
-    Engines,
+    /// Show engine availability, or install missing engines on demand
+    Engines {
+        /// download/install a missing engine (ffmpeg|pandoc|poppler|qpdf|tesseract|libreoffice|all)
+        #[arg(long)]
+        install: Option<String>,
+    },
     /// PDF tools (merge / split / encrypt / decrypt)
     Pdf {
         #[command(subcommand)]
@@ -211,10 +215,44 @@ async fn run(cli: Command) -> Result<(), Box<dyn std::error::Error>> {
                 Ok(())
             }
         },
-        Command::Engines => {
-            let engines = morpho_engine::engines::Engines::discover_or_err()?;
-            for (name, ok) in engines.status() {
-                println!("{name:>12}: {}", if ok { "✔" } else { "missing" });
+        Command::Engines { install } => {
+            let engines = morpho_engine::engines::Engines::discover_or_default();
+            if let Some(target) = install {
+                let install_dir = engines.install_dir();
+                let wanted: Vec<&str> = if target == "all" {
+                    morpho_engine::installer::catalog()
+                        .iter()
+                        .map(|e| e.id)
+                        .collect()
+                } else {
+                    vec![target.as_str()]
+                };
+                for name in wanted {
+                    println!("installing {name}...");
+                    match morpho_engine::installer::install_engine(name, &install_dir).await {
+                        Ok(msg) => println!("  ✔ {msg}"),
+                        Err(err) => return Err(err.into()),
+                    }
+                }
+            }
+            let status_map: std::collections::HashMap<String, bool> =
+                engines.status().into_iter().collect();
+            let mut any_missing = false;
+            for desc in morpho_engine::installer::catalog() {
+                let ok = status_map.get(desc.id).copied().unwrap_or(false);
+                if !ok {
+                    any_missing = true;
+                }
+                println!(
+                    "{:>12}: {} ({})",
+                    desc.id,
+                    if ok { "✔ ready" } else { "missing" },
+                    desc.approx_size
+                );
+            }
+            if any_missing {
+                println!("\nTip: install any missing engine on demand with:");
+                println!("  morpho engines --install <name>   (or --install all)");
             }
             Ok(())
         }
@@ -224,10 +262,10 @@ async fn run(cli: Command) -> Result<(), Box<dyn std::error::Error>> {
 }
 
 async fn run_pdf(op: PdfOp) -> Result<(), Box<dyn std::error::Error>> {
-    let engines = morpho_engine::engines::Engines::discover_or_err()?;
+    let engines = morpho_engine::engines::Engines::discover_or_default();
     let qpdf = engines
         .qpdf()
-        .ok_or("qpdf engine missing; run scripts/fetch_engines.py --only qpdf")?;
+        .ok_or("qpdf engine missing; run `morpho engines --install qpdf`")?;
     match op {
         PdfOp::Merge { inputs, out } => {
             morpho_engine::pdfs::merge(&qpdf, &inputs, &out).await?;

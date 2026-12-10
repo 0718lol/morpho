@@ -56,7 +56,19 @@ const clearHistoryBtn = $("#clear-history");
 const histTabRecent = $("#hist-tab-recent");
 const histTabArchive = $("#hist-tab-archive");
 const engineStatus = $("#engine-status");
+const enginesPanel = $("#engines-panel");
+const enginesList = $("#engines-list");
+const enginesClose = $("#engines-close");
 const statusText = $("#status-text");
+
+interface EngineInfo {
+  id: string;
+  label: string;
+  purpose_zh: string;
+  purpose_en: string;
+  approx_size: string;
+  available: boolean;
+}
 
 let files: FileItem[] = [];
 let matrix = new Map<string, MatrixEntry>();
@@ -495,9 +507,63 @@ async function refreshEngineStatus() {
   engineStatus.title = missing.length
     ? `${t("engineMissing")}: ${missing.join(", ")}`
     : t("engineOk");
+  if (!enginesPanel.classList.contains("hidden")) {
+    await renderEnginesPanel();
+  }
+}
+
+async function renderEnginesPanel() {
+  if (!isTauri) {
+    enginesList.innerHTML = `<div class="engine-row-desc">${t("browserHint")}</div>`;
+    return;
+  }
+  const items = await invoke<EngineInfo[]>("engines_catalog").catch(() => []);
+  enginesList.innerHTML = "";
+  for (const item of items) {
+    const row = document.createElement("div");
+    row.className = "engine-row";
+    const desc = lang === "zh" ? item.purpose_zh : item.purpose_en;
+    row.innerHTML = `
+      <div class="engine-row-meta">
+        <div class="engine-row-title">${escapeHtml(item.label)} <span class="engine-row-size">${escapeHtml(item.approx_size)}</span></div>
+        <div class="engine-row-desc">${escapeHtml(desc)}</div>
+      </div>
+      ${
+        item.available
+          ? `<span class="engine-badge-ok">✔ ${t("engineReady")}</span>`
+          : `<button class="ghost-btn small engine-install-btn" data-id="${escapeHtml(item.id)}">${t("engineInstall")}</button>`
+      }`;
+    const btn = row.querySelector<HTMLButtonElement>(".engine-install-btn");
+    if (btn) {
+      btn.addEventListener("click", async () => {
+        btn.disabled = true;
+        btn.textContent = t("engineInstalling");
+        status(`${t("engineInstalling")} ${item.label}…`);
+        try {
+          const msg = await invoke<string>("install_engine", { name: item.id });
+          status(`✔ ${item.label}: ${msg}`);
+          await refreshEngineStatus();
+        } catch (err) {
+          btn.disabled = false;
+          btn.textContent = t("engineInstall");
+          status(`${t("engineInstallFail")} (${item.label}): ${String(err)}`);
+        }
+      });
+    }
+    enginesList.appendChild(row);
+  }
 }
 
 function bindStatic() {
+  engineStatus.addEventListener("click", async () => {
+    const willOpen = enginesPanel.classList.contains("hidden");
+    enginesPanel.classList.toggle("hidden", !willOpen);
+    if (willOpen) await renderEnginesPanel();
+  });
+  enginesClose.addEventListener("click", () => {
+    enginesPanel.classList.add("hidden");
+  });
+
   $("#theme-toggle").addEventListener("click", () => {
     const light = document.documentElement.classList.toggle("light");
     localStorage.setItem("morpho-theme", light ? "light" : "dark");

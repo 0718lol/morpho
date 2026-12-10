@@ -62,11 +62,36 @@ body {
 .engine-status {
   display: flex; align-items: center; gap: 6px;
   font-size: 12px; color: var(--text-dim);
+  background: transparent;
   padding: 4px 10px; border-radius: 999px; border: 1px solid var(--border);
-  cursor: default;
+  cursor: pointer; transition: all 0.15s ease;
 }
+.engine-status:hover { color: var(--text); border-color: var(--accent); background: var(--card); }
 .engine-status .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--ok); }
 .engine-status.degraded .dot { background: var(--warn); }
+
+.engines-panel {
+  position: fixed; top: 56px; right: 20px; z-index: 40;
+  width: 390px; max-width: calc(100vw - 32px);
+  background: var(--card); border: 1px solid var(--border);
+  border-radius: 12px; padding: 14px;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.28);
+}
+.engines-panel-head {
+  display: flex; align-items: center; justify-content: space-between;
+  font-weight: 600; font-size: 14px; margin-bottom: 4px;
+}
+.engines-panel-sub { font-size: 12px; color: var(--text-dim); margin-bottom: 10px; }
+.engines-list { display: flex; flex-direction: column; gap: 8px; }
+.engine-row {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  padding: 8px 10px; border-radius: 8px; border: 1px solid var(--border);
+}
+.engine-row-meta { min-width: 0; }
+.engine-row-title { display: flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 500; }
+.engine-row-size { font-size: 11px; color: var(--text-dim); font-weight: 400; }
+.engine-row-desc { font-size: 11px; color: var(--text-dim); margin-top: 2px; }
+.engine-badge-ok { font-size: 12px; color: var(--ok); white-space: nowrap; }
 
 .ghost-btn {
   background: transparent; color: var(--text-dim);

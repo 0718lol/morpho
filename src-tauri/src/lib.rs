@@ -84,9 +84,41 @@ fn get_formats() -> Vec<String> {
     morpho_engine::format::all_in_order().iter().map(|f| f.extension().into()).collect()
 }
 
+#[derive(Serialize)]
+struct EngineInfo {
+    id: String,
+    label: String,
+    purpose_zh: String,
+    purpose_en: String,
+    approx_size: String,
+    available: bool,
+}
+
 #[tauri::command]
 fn engines_status(state: State<AppState>) -> Vec<(String, bool)> {
     state.engine.engines().status()
+}
+
+#[tauri::command]
+fn engines_catalog(state: State<AppState>) -> Vec<EngineInfo> {
+    let status_map: HashMap<String, bool> = state.engine.engines().status().into_iter().collect();
+    morpho_engine::installer::catalog()
+        .iter()
+        .map(|d| EngineInfo {
+            id: d.id.to_string(),
+            label: d.label.to_string(),
+            purpose_zh: d.purpose_zh.to_string(),
+            purpose_en: d.purpose_en.to_string(),
+            approx_size: d.approx_size.to_string(),
+            available: status_map.get(d.id).copied().unwrap_or(false),
+        })
+        .collect()
+}
+
+#[tauri::command]
+async fn install_engine(state: State<'_, AppState>, name: String) -> Result<String, String> {
+    let install_dir = state.engine.engines().install_dir();
+    morpho_engine::installer::install_engine(&name, &install_dir).await
 }
 
 #[tauri::command]
@@ -380,6 +412,8 @@ pub fn run() {
             get_matrix,
             get_formats,
             engines_status,
+            engines_catalog,
+            install_engine,
             submit_jobs,
             cancel_job,
             thumbnail,

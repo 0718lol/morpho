@@ -45,7 +45,7 @@ pub enum JobEvent {
 
 pub struct JobEngine {
     engines: Engines,
-    office: Option<LibreOffice>,
+    office: std::sync::OnceLock<LibreOffice>,
     sem: Arc<Semaphore>,
     tx: broadcast::Sender<JobEvent>,
     cancels: Mutex<HashMap<u64, CancellationToken>>,
@@ -57,13 +57,13 @@ pub struct JobEngine {
 
 impl JobEngine {
     pub fn new() -> Arc<Self> {
-        // No engines dir: keep going anyway. Native-image jobs need no sidecar;
-        // sidecar jobs fail per-job with a precise EngineMissing error instead
-        // of panicking the whole app at startup.
-        let engines = Engines::discover().unwrap_or_else(|| Engines {
-            dir: std::env::temp_dir().join("morpho-engines-missing"),
-        });
-        let office = engines.soffice().map(LibreOffice::new);
+        // Always succeeds: uses bundled engines when present, plus per-user
+        // on-demand cache and system PATH fallback for Lite builds.
+        let engines = Engines::discover_or_default();
+        let office = std::sync::OnceLock::new();
+        if let Some(soffice) = engines.soffice() {
+            let _ = office.set(LibreOffice::new(soffice));
+        }
         let concurrency = std::thread::available_parallelism()
             .map(|n| n.get().clamp(1, 4))
             .unwrap_or(3);
@@ -88,7 +88,12 @@ impl JobEngine {
     }
 
     pub fn office(&self) -> Option<&LibreOffice> {
-        self.office.as_ref()
+        if let Some(lo) = self.office.get() {
+            return Some(lo);
+        }
+        let soffice = self.engines.soffice()?;
+        let _ = self.office.set(LibreOffice::new(soffice));
+        self.office.get()
     }
 
     pub fn submit(self: &Arc<Self>, source: PathBuf, opts: JobOptions) -> u64 {
@@ -307,7 +312,7 @@ impl JobEngine {
                 .await?;
             }
             Pipeline::LibreOffice => {
-                let lo = self.office.as_ref().ok_or_else(|| {
+                let lo = self.office().ok_or_else(|| {
                     Error::EngineMissing("libreoffice".into(), self.engines.dir.display().to_string())
                 })?;
                 report(0.3, "LibreOffice");
