@@ -60,6 +60,6 @@ jobs:
         with:
           tagName: ${{ github.ref_name }}
           releaseName: "Morpho ${{ github.ref_name }}"
-          releaseBody: "🦋 Morpho — local-first universal converter. All engines bundled."
+          releaseBody: "🦋 Morpho — local-first universal converter. Windows installer bundles all conversion engines; macOS build is lightweight and uses system-installed engines (e.g. via Homebrew)."
           releaseDraft: true
           args: --target ${{ matrix.target }} --bundles ${{ matrix.bundles }}
