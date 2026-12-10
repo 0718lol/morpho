@@ -42,10 +42,11 @@
 
 ## 安装
 
-从 [Releases](../../releases) 下载：
+从 [Releases](../../releases) 下载（提供轻量按需版与全量离线版）：
 
-- `Morpho_0.1.0_x64-setup.exe` — Windows 安装版（NSIS，当前用户安装，无需管理员）
-- 引擎全部内置，安装即可离线使用
+- **Windows Lite (`Morpho-Lite_*_x64-setup.exe`, ~10 MB，推荐)** — 轻量安装包，点击右上角「引擎」面板或运行 `morpho engines --install <name>` 按需下载所需转换引擎，下载后完全离线运行
+- **Windows Full (`Morpho_*_x64-setup.exe`)** — 内置全部 6 个引擎的纯离线包，适合断网环境
+- **macOS Apple Silicon (`Morpho_aarch64.app.tar.gz`, ~5 MB)** — 轻量安装包，自动发现 Homebrew / 系统已装引擎（含 `/Applications/LibreOffice.app`），也支持在右上角「引擎」面板一键安装
 
 ## 命令行
 
@@ -57,6 +58,7 @@ morpho convert scan.pdf --to spdf           # 扫描件 -> 可搜索 PDF（逐�
 morpho convert paper.pdf --to docx          # PDF -> Word 版式还原
 morpho formats docx                          # 查询 docx 能转什么
 morpho engines                               # 检查引擎状态
+morpho engines --install ffmpeg              # 按需安装单个引擎（或 --install all）
 morpho pdf merge a.pdf b.pdf -o merged.pdf   # PDF 工具
 morpho pdf split book.pdf -o pages/
 morpho pdf encrypt secret.pdf -p 密码
@@ -78,7 +80,7 @@ npm run tauri dev                 # 开发模式
 bash scripts/e2e_test.sh          # E2E 回归测试（29 条转换链路）
 ```
 
-macOS：`fetch_engines.py` 是 Windows 引擎包，mac 上自备引擎（`brew install ffmpeg poppler tesseract pandoc qpdf`，LibreOffice 装好后软链 `ln -s /Applications/LibreOffice.app/Contents/MacOS/soffice engines/libreoffice/program/soffice`，按 `engines/` 目录布局摆放），然后：
+macOS：无需手动软链，Morpho 会自动发现 Homebrew（`/opt/homebrew/bin`、`/usr/local/bin`）及 `/Applications/LibreOffice.app` 中的引擎，也可直接在 GUI「引擎」面板或命令行执行 `morpho engines --install <name>` 一键安装。构建轻量 `Morpho.app`：
 
 ```bash
 ./scripts/build_mac.sh            # 产出瘦版 Morpho.app（引擎不入包体）
@@ -149,7 +151,7 @@ hundreds of megabytes of Electron. Morpho's answer:
 
 - 🔒 **100% local** — no network calls, no telemetry, no accounts. Files never leave your machine.
 - ⚡ **Rust core** — native speed, parallel batch jobs, per-file live progress, instant cancel.
-- 🧰 **Six engines, one installer** — FFmpeg, LibreOffice, Poppler, Tesseract, Pandoc and qpdf bundled; zero environment setup.
+- 🧰 **Lite + Full editions** — grab the ~10 MB **Lite** installer and install engines on demand (`morpho engines --install <name>` or via the in-app Engines panel), or use the **Full** offline Windows bundle with all 6 engines pre-packaged.
 - 🖥️ **GUI + CLI** — one engine kernel behind both.
 - 🌍 **English & 中文** · dark/light · portable-friendly.
 - 📜 **MIT licensed** — free for personal and commercial use.
@@ -158,15 +160,12 @@ See the matrix and CLI examples above. Build from source:
 
 ```bash
 npm install
-python scripts/fetch_engines.py
+python scripts/fetch_engines.py   # optional: only needed for Full offline bundle
 npm run tauri build
-bash scripts/e2e_test.sh   # E2E regression suite (29 pipelines)
+bash scripts/e2e_test.sh          # E2E regression suite (29 pipelines)
 ```
 
-macOS: fetch_engines.py fetches Windows engines — install your own instead
-(`brew install ffmpeg poppler tesseract pandoc qpdf`, symlink LibreOffice's
-`soffice` into `engines/libreoffice/program/`), then run
-`./scripts/build_mac.sh` for a slim Morpho.app.
+macOS: Morpho automatically discovers system/Homebrew engines (including `/Applications/LibreOffice.app`) and supports one-click Homebrew installation from the Engines panel or `morpho engines --install <name>`. Run `./scripts/build_mac.sh` for a slim `Morpho.app`.
 
 ## License
 
