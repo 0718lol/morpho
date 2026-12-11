@@ -293,7 +293,7 @@ fn reconvert(state: State<'_, AppState>, id: u64) -> Result<u64, String> {
     Ok(job_id)
 }
 
-/// Reveal a file in Explorer / Finder.
+/// Reveal a file in Explorer / Finder / Linux file manager.
 #[tauri::command]
 fn reveal(path: String) -> Result<(), String> {
     #[cfg(windows)]
@@ -304,31 +304,25 @@ fn reveal(path: String) -> Result<(), String> {
             .spawn()
             .map_err(|e| e.to_string())?;
     }
-    #[cfg(not(windows))]
+    #[cfg(target_os = "macos")]
     {
-        // ask Finder to reveal AND select the file itself; plain `open` only
-        // opens the parent folder with nothing highlighted. Fall back to it
-        // if the AppleScript path fails.
-        let script = format!(
-            "tell application \"Finder\" to reveal POSIX file \"{}\"",
-            path.replace('\\', "\\\\").replace('"', "\\\"")
-        );
-        let revealed = std::process::Command::new("osascript")
-            .args(["-e", &script, "-e", "tell application \"Finder\" to activate"])
+        // `open -R` reveals and highlights the exact file in Finder without AppleScript escaping hazards.
+        std::process::Command::new("open")
+            .arg("-R")
+            .arg(&path)
             .spawn()
-            .and_then(|mut c| c.wait())
-            .map(|s| s.success())
-            .unwrap_or(false);
-        if !revealed {
-            std::process::Command::new("open")
-                .arg(
-                    std::path::Path::new(&path)
-                        .parent()
-                        .unwrap_or(std::path::Path::new(".")),
-                )
-                .spawn()
-                .map_err(|e| e.to_string())?;
-        }
+            .map_err(|e| e.to_string())?;
+    }
+    #[cfg(all(unix, not(target_os = "macos")))]
+    {
+        std::process::Command::new("xdg-open")
+            .arg(
+                std::path::Path::new(&path)
+                    .parent()
+                    .unwrap_or(std::path::Path::new(".")),
+            )
+            .spawn()
+            .map_err(|e| e.to_string())?;
     }
     Ok(())
 }
@@ -372,31 +366,34 @@ pub fn run() {
                 let mut sources: std::collections::HashMap<u64, String> =
                     std::collections::HashMap::new();
                 loop {
-                    if let Ok(ev) = rx.recv().await {
-                        match &ev {
-                            JobEvent::Queued { id, name } => {
-                                sources.insert(*id, name.clone());
-                            }
-                            JobEvent::Done { id, output } => {
-                                let source = sources.remove(id).unwrap_or_default();
-                                let params = emitter.try_state::<AppState>().and_then(|s| {
-                                    let mut m = s.job_params.lock().ok()?;
-                                    m.remove(id)
-                                });
-                                append_history(&emitter, output, &source, params);
-                            }
-                            JobEvent::Failed { id, .. } | JobEvent::Cancelled { id } => {
-                                sources.remove(id);
-                                if let Some(s) = emitter.try_state::<AppState>() {
-                                    if let Ok(mut m) = s.job_params.lock() {
-                                        m.remove(id);
-                                    }
+                    let ev = match rx.recv().await {
+                        Ok(ev) => ev,
+                        Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => continue,
+                        Err(tokio::sync::broadcast::error::RecvError::Closed) => break,
+                    };
+                    match &ev {
+                        JobEvent::Queued { id, name } => {
+                            sources.insert(*id, name.clone());
+                        }
+                        JobEvent::Done { id, output } => {
+                            let source = sources.remove(id).unwrap_or_default();
+                            let params = emitter.try_state::<AppState>().and_then(|s| {
+                                let mut m = s.job_params.lock().ok()?;
+                                m.remove(id)
+                            });
+                            append_history(&emitter, output, &source, params);
+                        }
+                        JobEvent::Failed { id, .. } | JobEvent::Cancelled { id } => {
+                            sources.remove(id);
+                            if let Some(s) = emitter.try_state::<AppState>() {
+                                if let Ok(mut m) = s.job_params.lock() {
+                                    m.remove(id);
                                 }
                             }
-                            _ => {}
                         }
-                        let _ = emitter.emit("job-event", &ev);
+                        _ => {}
                     }
+                    let _ = emitter.emit("job-event", &ev);
                 }
             });
 

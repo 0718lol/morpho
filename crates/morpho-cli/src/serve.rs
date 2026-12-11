@@ -265,7 +265,12 @@ async fn cancel_job(
 /// Feed engine broadcast events into the per-job status map.
 async fn forward_events(state: AppState) {
     let mut rx = state.engine.subscribe();
-    while let Ok(ev) = rx.recv().await {
+    loop {
+        let ev = match rx.recv().await {
+            Ok(ev) => ev,
+            Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => continue,
+            Err(tokio::sync::broadcast::error::RecvError::Closed) => break,
+        };
         let mut jobs = lock_jobs(&state.jobs);
         match ev {
             JobEvent::Queued { .. } => {}

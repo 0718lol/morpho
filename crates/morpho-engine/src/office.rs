@@ -108,8 +108,18 @@ fn run_soffice(
 }
 
 fn path_to_file_url(p: &Path) -> String {
-    let s = p.to_string_lossy().replace('\\', "/");
-    format!("file:///{s}")
+    let raw = p.to_string_lossy().replace('\\', "/");
+    let trimmed = raw.trim_start_matches('/');
+    let mut encoded = String::with_capacity(trimmed.len() + 16);
+    for byte in trimmed.as_bytes() {
+        let ch = *byte as char;
+        if ch.is_ascii_alphanumeric() || matches!(ch, '/' | '-' | '_' | '.' | '~' | ':') {
+            encoded.push(ch);
+        } else {
+            encoded.push_str(&format!("%{byte:02X}"));
+        }
+    }
+    format!("file:///{encoded}")
 }
 
 fn absolutize(p: &Path) -> PathBuf {
@@ -119,5 +129,19 @@ fn absolutize(p: &Path) -> PathBuf {
         std::env::current_dir()
             .unwrap_or_else(|_| PathBuf::from("."))
             .join(p)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn path_to_file_url_encodes_spaces_hash_and_cjk() {
+        let u = path_to_file_url(Path::new("/tmp/my #1 文件夹/profile"));
+        assert_eq!(u, "file:///tmp/my%20%231%20%E6%96%87%E4%BB%B6%E5%A4%B9/profile");
+
+        let w = path_to_file_url(Path::new(r"C:\Users\Alice Bob\AppData\Temp\profile"));
+        assert_eq!(w, "file:///C:/Users/Alice%20Bob/AppData/Temp/profile");
     }
 }
