@@ -14,6 +14,7 @@ Usage: python scripts/fetch_engines.py [--only ffmpeg,pandoc]
 import argparse
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -35,11 +36,35 @@ PANDOC_URLS = [
     f"https://github.com/jgm/pandoc/releases/download/{PANDOC_VER}/pandoc-{PANDOC_VER}-windows-amd64.zip",
 ]
 TESSERACT_URL = "https://digi.bib.uni-mannheim.de/tesseract/tesseract-ocr-w64-setup-5.4.0.20240606.exe"
-LO_STILL = "26.2.6"
-LO_URLS = [
-    f"https://download.documentfoundation.org/libreoffice/stable/{LO_STILL}/win/x86_64/LibreOffice_{LO_STILL}_Win_x86-64.msi",
-    f"https://downloadarchive.documentfoundation.org/libreoffice/old/{LO_STILL}/win/x86_64/LibreOffice_{LO_STILL}_Win_x86-64.msi",
-]
+LO_STABLE_INDEX = "https://download.documentfoundation.org/libreoffice/stable/"
+LO_FALLBACK_VERSIONS = ["26.2.7", "26.8.4"]
+
+
+def _resolve_libreoffice_candidates() -> list[tuple[str, str]]:
+    """Return [(version, msi_url), ...] preferring live stable/ versions, newest first."""
+    versions: list[str] = []
+    try:
+        req = urllib.request.Request(LO_STABLE_INDEX, headers={"User-Agent": "morpho-fetch/0.1"})
+        with urllib.request.urlopen(req, timeout=20) as resp:
+            html = resp.read().decode("utf-8", errors="ignore")
+        found = sorted(
+            set(re.findall(r'href="(\d+\.\d+\.\d+)/"', html)),
+            key=lambda v: tuple(int(p) for p in v.split(".")),
+            reverse=True,
+        )
+        versions.extend(found)
+    except Exception as e:
+        print(f"[warn] could not query LibreOffice stable index ({e}); using fallback versions")
+    for v in LO_FALLBACK_VERSIONS:
+        if v not in versions:
+            versions.append(v)
+    return [
+        (
+            v,
+            f"https://download.documentfoundation.org/libreoffice/stable/{v}/win/x86_64/LibreOffice_{v}_Win_x86-64.msi",
+        )
+        for v in versions
+    ]
 
 
 def _curl_download(url: str, dest: Path) -> bool:
@@ -202,9 +227,9 @@ def fetch_libreoffice():
     if (out / "program" / "soffice.exe").exists():
         return print("[skip] libreoffice")
     msi = None
-    for url in LO_URLS:
+    for ver, url in _resolve_libreoffice_candidates():
         try:
-            msi = download(url, CACHE / f"libreoffice-{LO_STILL}.msi")
+            msi = download(url, CACHE / f"libreoffice-{ver}.msi")
             break
         except Exception as e:
             print(f"[warn] {url}: {e}")

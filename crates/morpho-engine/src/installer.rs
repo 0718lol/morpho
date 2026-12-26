@@ -65,6 +65,67 @@ pub const ENGINE_CATALOG: &[EngineDescriptor] = &[
     },
 ];
 
+#[cfg(any(windows, test))]
+const LIBREOFFICE_STABLE_INDEX: &str =
+    "https://download.documentfoundation.org/libreoffice/stable/";
+#[cfg(any(windows, test))]
+const LIBREOFFICE_FALLBACK_VERSIONS: &[&str] = &["26.2.7", "26.8.4"];
+
+#[cfg(any(windows, test))]
+fn parse_version_tuple(v: &str) -> Option<(u32, u32, u32)> {
+    let mut parts = v.split('.');
+    let major = parts.next()?.parse().ok()?;
+    let minor = parts.next()?.parse().ok()?;
+    let patch = parts.next()?.parse().ok()?;
+    if parts.next().is_some() {
+        return None;
+    }
+    Some((major, minor, patch))
+}
+
+#[cfg(any(windows, test))]
+fn parse_libreoffice_stable_versions(html: &str) -> Vec<String> {
+    let mut parsed: Vec<((u32, u32, u32), String)> = Vec::new();
+    let mut rest = html;
+    while let Some(idx) = rest.find("href=\"") {
+        rest = &rest[idx + 6..];
+        let Some(end) = rest.find('"') else {
+            break;
+        };
+        let href = &rest[..end];
+        if let Some(ver) = href.strip_suffix('/') {
+            if let Some(tuple) = parse_version_tuple(ver) {
+                if !parsed.iter().any(|(t, _)| *t == tuple) {
+                    parsed.push((tuple, ver.to_string()));
+                }
+            }
+        }
+        rest = &rest[end + 1..];
+    }
+    parsed.sort_by(|a, b| b.0.cmp(&a.0));
+    parsed.into_iter().map(|(_, v)| v).collect()
+}
+
+#[cfg(any(windows, test))]
+fn libreoffice_msi_url(version: &str) -> String {
+    format!(
+        "{LIBREOFFICE_STABLE_INDEX}{version}/win/x86_64/LibreOffice_{version}_Win_x86-64.msi"
+    )
+}
+
+#[cfg(any(windows, test))]
+fn libreoffice_candidate_urls(index_html: Option<&str>) -> Vec<String> {
+    let mut versions = index_html
+        .map(parse_libreoffice_stable_versions)
+        .unwrap_or_default();
+    for fallback in LIBREOFFICE_FALLBACK_VERSIONS {
+        if !versions.iter().any(|v| v == fallback) {
+            versions.push((*fallback).to_string());
+        }
+    }
+    versions.iter().map(|v| libreoffice_msi_url(v)).collect()
+}
+
 pub fn catalog() -> &'static [EngineDescriptor] {
     ENGINE_CATALOG
 }
@@ -328,19 +389,37 @@ async fn install_windows(name: &str, target_dir: &Path) -> std::result::Result<S
             let msi_s = msi.to_string_lossy().to_string();
             let extract_dir = tmp.path().join("lo");
             let target_arg = format!("TARGETDIR={}", extract_dir.display());
-            run_cmd(
+            let index_file = tmp.path().join("lo-index.html");
+            let index_s = index_file.to_string_lossy().to_string();
+            let index_html = run_cmd(
                 "curl.exe",
-                &[
-                    "-L",
-                    "--fail",
-                    "--retry",
-                    "3",
-                    "-o",
-                    &msi_s,
-                    "https://download.documentfoundation.org/libreoffice/stable/26.2.6/win/x86_64/LibreOffice_26.2.6_Win_x86-64.msi",
-                ],
+                &["-L", "--fail", "--max-time", "15", "-o", &index_s, LIBREOFFICE_STABLE_INDEX],
             )
-            .await?;
+            .await
+            .ok()
+            .and_then(|()| std::fs::read_to_string(&index_file).ok());
+            let candidates = libreoffice_candidate_urls(index_html.as_deref());
+            let mut last_err = String::from("no LibreOffice download URL available");
+            let mut downloaded = false;
+            for url in &candidates {
+                match run_cmd(
+                    "curl.exe",
+                    &["-L", "--fail", "--retry", "3", "-o", &msi_s, url],
+                )
+                .await
+                {
+                    Ok(()) => {
+                        downloaded = true;
+                        break;
+                    }
+                    Err(e) => {
+                        last_err = format!("{url}: {e}");
+                    }
+                }
+            }
+            if !downloaded {
+                return Err(format!("failed to download LibreOffice MSI ({last_err})"));
+            }
             run_cmd("msiexec", &["/a", &msi_s, "/qn", &target_arg]).await?;
             let soffice = find_file_recursive(&extract_dir, "soffice.exe")
                 .ok_or("soffice.exe not found after MSI extract")?;
@@ -403,5 +482,25 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         let err = install_engine("not-an-engine", tmp.path()).await.unwrap_err();
         assert!(err.contains("unknown engine"));
+    }
+
+    #[test]
+    fn parses_libreoffice_stable_index_and_falls_back() {
+        let html = r#"
+            <a href="../">../</a>
+            <a href="25.8.7/">25.8.7/</a>
+            <a href="26.2.7/">26.2.7/</a>
+            <a href="26.8.4/">26.8.4/</a>
+            <a href="26.10.1/">26.10.1/</a>
+        "#;
+        let versions = parse_libreoffice_stable_versions(html);
+        assert_eq!(versions, vec!["26.10.1", "26.8.4", "26.2.7", "25.8.7"]);
+        let urls = libreoffice_candidate_urls(Some(html));
+        assert_eq!(
+            urls[0],
+            "https://download.documentfoundation.org/libreoffice/stable/26.10.1/win/x86_64/LibreOffice_26.10.1_Win_x86-64.msi"
+        );
+        let fallback_urls = libreoffice_candidate_urls(None);
+        assert!(fallback_urls.iter().any(|u| u.contains("26.2.7")));
     }
 }
