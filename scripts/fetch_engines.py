@@ -12,6 +12,7 @@ Engines are never committed to git; CI runs this script too.
 Usage: python scripts/fetch_engines.py [--only ffmpeg,pandoc]
 """
 import argparse
+import hashlib
 import json
 import os
 import re
@@ -222,6 +223,32 @@ def fetch_tesseract():
     print("[done] tesseract trimmed")
 
 
+def _sha256_file(path: Path) -> str:
+    h = hashlib.sha256()
+    with open(path, "rb") as fh:
+        for chunk in iter(lambda: fh.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest().lower()
+
+
+def _verify_sha256_sidecar(file_path: Path, sidecar_url: str) -> None:
+    """Verify downloaded file against an upstream `<url>.sha256` checksum file."""
+    req = urllib.request.Request(sidecar_url, headers={"User-Agent": "morpho-fetch/0.1"})
+    with urllib.request.urlopen(req, timeout=20) as resp:
+        raw = resp.read().decode("utf-8", errors="ignore").strip()
+    m = re.match(r"([0-9a-fA-F]{64})\b", raw)
+    if not m:
+        raise RuntimeError(f"invalid sha256 sidecar from {sidecar_url}: {raw[:80]!r}")
+    expected = m.group(1).lower()
+    actual = _sha256_file(file_path)
+    if actual != expected:
+        file_path.unlink(missing_ok=True)
+        raise RuntimeError(
+            f"SHA-256 mismatch for {file_path.name}: expected {expected}, got {actual}"
+        )
+    print(f"[ok  ] SHA-256 verified for {file_path.name}")
+
+
 def fetch_libreoffice():
     out = ENGINES / "libreoffice"
     if (out / "program" / "soffice.exe").exists():
@@ -230,9 +257,11 @@ def fetch_libreoffice():
     for ver, url in _resolve_libreoffice_candidates():
         try:
             msi = download(url, CACHE / f"libreoffice-{ver}.msi")
+            _verify_sha256_sidecar(msi, f"{url}.sha256")
             break
         except Exception as e:
             print(f"[warn] {url}: {e}")
+            msi = None
     if msi is None:
         raise RuntimeError("libreoffice download failed")
     # Administrative extract: no install, just files laid out on disk.

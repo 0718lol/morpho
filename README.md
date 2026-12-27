@@ -23,7 +23,7 @@
 - 🧰 **六引擎合一** — 内置 FFmpeg、LibreOffice、Poppler、Tesseract、Pandoc、qpdf，装完即用，零环境配置。
 - 🖥️ **GUI + CLI** — 同一个引擎内核：图形界面给日常使用，`morpho` 命令行给自动化脚本。
 - 🌍 **中英双语** · 深浅主题 · 免安装便携版
-- 📜 **MIT 协议** — 个人与企业均可自由使用。
+- 📜 **MIT 协议** — 个人与企业均可自由使用（第三方引擎协议说明见 [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md)）。
 
 ## 功能矩阵
 
@@ -170,6 +170,7 @@ macOS: Morpho automatically discovers system/Homebrew engines (including `/Appli
 ## License
 
 MIT © 2026 Morpho contributors. Bundled engines keep their own licenses
-(FFmpeg LGPL/GPL build config, LibreOffice MPL-2.0, Poppler GPL-2.0,
-Tesseract Apache-2.0, Pandoc GPL-2.0+, qpdf Apache-2.0/Artistic). Morpho
-invokes them as separate executables.
+(FFmpeg GPL/LGPL, LibreOffice MPL-2.0, Poppler GPL-2.0, Tesseract Apache-2.0,
+Pandoc GPL-2.0+, qpdf Apache-2.0). Morpho invokes them as separate executables;
+see [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md) for full notices and
+upstream source links.

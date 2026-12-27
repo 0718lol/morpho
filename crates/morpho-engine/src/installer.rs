@@ -126,6 +126,27 @@ fn libreoffice_candidate_urls(index_html: Option<&str>) -> Vec<String> {
     versions.iter().map(|v| libreoffice_msi_url(v)).collect()
 }
 
+#[cfg(any(windows, test))]
+fn parse_sha256_sidecar(raw: &str) -> Option<String> {
+    let token = raw.split_whitespace().next()?;
+    if token.len() == 64 && token.bytes().all(|b| b.is_ascii_hexdigit()) {
+        Some(token.to_ascii_lowercase())
+    } else {
+        None
+    }
+}
+
+#[cfg(any(windows, test))]
+fn parse_certutil_sha256(stdout: &str) -> Option<String> {
+    for line in stdout.lines() {
+        let compact: String = line.chars().filter(|c| !c.is_ascii_whitespace()).collect();
+        if compact.len() == 64 && compact.bytes().all(|b| b.is_ascii_hexdigit()) {
+            return Some(compact.to_ascii_lowercase());
+        }
+    }
+    None
+}
+
 pub fn catalog() -> &'static [EngineDescriptor] {
     ENGINE_CATALOG
 }
@@ -270,6 +291,31 @@ fn copy_dir_recursive(src: &Path, dst: &Path) -> std::io::Result<()> {
 }
 
 #[cfg(windows)]
+async fn verify_file_sha256_windows(file: &Path, expected_hex: &str) -> std::result::Result<(), String> {
+    let file_s = file.to_string_lossy().to_string();
+    let output = tokio::process::Command::new("certutil")
+        .args(["-hashfile", &file_s, "SHA256"])
+        .output()
+        .await
+        .map_err(|e| format!("failed to run certutil for SHA-256 verification: {e}"))?;
+    if !output.status.success() {
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        return Err(format!("certutil failed: {}", stderr.trim()));
+    }
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let actual = parse_certutil_sha256(&stdout)
+        .ok_or_else(|| "could not parse SHA-256 digest from certutil output".to_string())?;
+    if actual != expected_hex.to_ascii_lowercase() {
+        let _ = std::fs::remove_file(file);
+        return Err(format!(
+            "SHA-256 mismatch: expected {}, got {actual}",
+            expected_hex.to_ascii_lowercase()
+        ));
+    }
+    Ok(())
+}
+
+#[cfg(windows)]
 async fn download_and_extract_zip(url: &str, tmp_dir: &Path) -> std::result::Result<(), String> {
     let archive = tmp_dir.join("engine.zip");
     let archive_s = archive.to_string_lossy().to_string();
@@ -401,6 +447,8 @@ async fn install_windows(name: &str, target_dir: &Path) -> std::result::Result<S
             let candidates = libreoffice_candidate_urls(index_html.as_deref());
             let mut last_err = String::from("no LibreOffice download URL available");
             let mut downloaded = false;
+            let sha_file = tmp.path().join("libreoffice.msi.sha256");
+            let sha_s = sha_file.to_string_lossy().to_string();
             for url in &candidates {
                 match run_cmd(
                     "curl.exe",
@@ -409,6 +457,27 @@ async fn install_windows(name: &str, target_dir: &Path) -> std::result::Result<S
                 .await
                 {
                     Ok(()) => {
+                        let sha_url = format!("{url}.sha256");
+                        if let Err(e) = run_cmd(
+                            "curl.exe",
+                            &["-L", "--fail", "--max-time", "15", "-o", &sha_s, &sha_url],
+                        )
+                        .await
+                        {
+                            let _ = std::fs::remove_file(&msi);
+                            last_err = format!("{sha_url}: {e}");
+                            continue;
+                        }
+                        let raw_sha = std::fs::read_to_string(&sha_file).unwrap_or_default();
+                        let Some(expected) = parse_sha256_sidecar(&raw_sha) else {
+                            let _ = std::fs::remove_file(&msi);
+                            last_err = format!("{sha_url}: invalid SHA-256 sidecar format");
+                            continue;
+                        };
+                        if let Err(e) = verify_file_sha256_windows(&msi, &expected).await {
+                            last_err = format!("{url}: {e}");
+                            continue;
+                        }
                         downloaded = true;
                         break;
                     }
@@ -502,5 +571,26 @@ mod tests {
         );
         let fallback_urls = libreoffice_candidate_urls(None);
         assert!(fallback_urls.iter().any(|u| u.contains("26.2.7")));
+    }
+
+    #[test]
+    fn parses_sha256_sidecar_and_certutil_output() {
+        let sidecar = "ee44cbdb322e78eb730ccc4f6a3363443f71918b8ac7970dd3297a44da4588db  LibreOffice_26.8.4_Win_x86-64.msi\n";
+        assert_eq!(
+            parse_sha256_sidecar(sidecar).as_deref(),
+            Some("ee44cbdb322e78eb730ccc4f6a3363443f71918b8ac7970dd3297a44da4588db")
+        );
+        assert!(parse_sha256_sidecar("not-a-hash").is_none());
+
+        let certutil_en = "SHA256 hash of libreoffice.msi:\r\nEE44CBDB322E78EB730CCC4F6A3363443F71918B8AC7970DD3297A44DA4588DB\r\nCertUtil: -hashfile command completed successfully.\r\n";
+        assert_eq!(
+            parse_certutil_sha256(certutil_en).as_deref(),
+            Some("ee44cbdb322e78eb730ccc4f6a3363443f71918b8ac7970dd3297a44da4588db")
+        );
+        let certutil_spaced = "SHA256 哈希:\r\nee 44 cb db 32 2e 78 eb 73 0c cc 4f 6a 33 63 44 3f 71 91 8b 8a c7 97 0d d3 29 7a 44 da 45 88 db\r\n";
+        assert_eq!(
+            parse_certutil_sha256(certutil_spaced).as_deref(),
+            Some("ee44cbdb322e78eb730ccc4f6a3363443f71918b8ac7970dd3297a44da4588db")
+        );
     }
 }
