@@ -1,0 +1,18 @@
+name: Format or Feature Request
+description: Request a new file format conversion pipeline, preset, or UI/CLI enhancement
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: input
+    id: formats
+    attributes:
+      label: Input -> Output Format(s) or Feature Summary
+      placeholder: "e.g. CR2/ARW RAW -> PNG, or batch watch folder"
+    validations:
+      required: true
+  - type: textarea
+    id: details
+    attributes:
+      label: Use Case & Details
+    validations:
+      required: true

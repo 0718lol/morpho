@@ -1,0 +1,28 @@
+name: Bug / Conversion Report
+description: Report a file conversion error, engine installation failure, or GUI/CLI bug
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: input
+    id: version
+    attributes:
+      label: Morpho version & edition
+      placeholder: "e.g. v0.1.6 Windows Lite / Windows Full / macOS Apple Silicon"
+    validations:
+      required: true
+  - type: input
+    id: conversion
+    attributes:
+      label: Conversion Pipeline
+      placeholder: "e.g. pdf -> docx, mov -> mp4, png -> spdf (OCR)"
+  - type: textarea
+    id: engines
+    attributes:
+      label: Output of `morpho engines`
+      render: text
+  - type: textarea
+    id: details
+    attributes:
+      label: Error Message & Reproduction Steps
+    validations:
+      required: true
